@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BackHandler, StyleSheet, View } from 'react-native';
+import { AppState, BackHandler, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
 import { SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
@@ -14,7 +14,9 @@ import { definirAoExpirar, definirToken } from './src/api/client';
 import { esquecerDigitaisDaEscola } from './src/digital/useLeitorDigital';
 import { MotorFacialProvider } from './src/face/MotorFacial';
 import type { Navegacao, Rota } from './src/navegacao';
-import { apagarSessao, carregarSessao } from './src/sessao';
+import { encerrarSessao, renovarSessao } from './src/api/coordenacao';
+import { apagarSessao, carregarSessao, salvarSessao } from './src/sessao';
+import { precisaRenovar, sairDaConta, sessaoRenovada } from './src/sessaoRegras';
 import type { Sessao } from './src/types';
 import { Carregando } from './src/ui/componentes';
 import { cores } from './src/ui/tema';
@@ -49,6 +51,7 @@ export default function App() {
   const [sessao, setSessao] = useState<Sessao | null | undefined>(undefined);
   const [avisoLogin, setAvisoLogin] = useState<string | null>(null);
   const [pilha, setPilha] = useState<Rota[]>([{ nome: 'inicio' }]);
+  const [saindo, setSaindo] = useState(false);
 
   useEffect(() => {
     carregarSessao().then((guardada) => {
@@ -69,9 +72,54 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (saindo) return undefined;
     definirAoExpirar(() => encerrar('Sua sessão terminou. Entre de novo com a conta da coordenação.'));
     return () => definirAoExpirar(null);
+  }, [encerrar, saindo]);
+
+  // O 401 de uma sessão já desconectada pelo site não deve mostrar, ao sair,
+  // o aviso de sessão terminada: o aviso fica desligado enquanto sai.
+  const sair = useCallback(async () => {
+    definirAoExpirar(null);
+    setSaindo(true);
+    await sairDaConta(encerrarSessao, () => encerrar(null));
+    setSaindo(false);
   }, [encerrar]);
+
+  // "Manter conectado neste tablet": renova a sessão ao abrir o app, ao voltar
+  // para ele e a cada hora com ele aberto, no máximo uma vez por dia. Sem
+  // rede ou com o servidor dormindo, tenta de novo na próxima vez; sessão
+  // desconectada pelo site responde 401 e o app volta para o login.
+  const token = sessao?.token;
+  useEffect(() => {
+    if (!sessao?.manterConectado) return undefined;
+    let ativo = true;
+    const tentar = async () => {
+      if (!precisaRenovar(sessao)) return;
+      try {
+        const resposta = await renovarSessao();
+        if (!ativo || !resposta.sucesso || !resposta.dados) return;
+        const renovada = sessaoRenovada(sessao, resposta.dados);
+        await salvarSessao(renovada);
+        definirToken(renovada.token);
+        setSessao(renovada);
+      } catch {
+        // Tenta de novo depois.
+      }
+    };
+    void tentar();
+    const assinatura = AppState.addEventListener('change', (estado) => {
+      if (estado === 'active') void tentar();
+    });
+    const relogio = setInterval(() => void tentar(), 60 * 60 * 1000);
+    return () => {
+      ativo = false;
+      assinatura.remove();
+      clearInterval(relogio);
+    };
+    // Recomeça só quando o token muda (renovação ou outra conta).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
 
   const voltar = useCallback(() => setPilha((atual) => (atual.length > 1 ? atual.slice(0, -1) : atual)), []);
 
@@ -89,6 +137,8 @@ export default function App() {
   let tela: React.ReactNode;
   if (!fontesProntas || sessao === undefined) {
     tela = <Carregando />;
+  } else if (saindo) {
+    tela = <Carregando texto="Saindo da conta…" />;
   } else if (sessao === null) {
     tela = (
       <LoginTela
@@ -106,7 +156,7 @@ export default function App() {
       sessao,
       navegar: (rota) => setPilha((atual) => [...atual, rota]),
       voltar,
-      sair: () => encerrar(null),
+      sair: () => void sair(),
     };
     const rota = pilha[pilha.length - 1];
     switch (rota.nome) {

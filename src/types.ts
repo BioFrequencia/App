@@ -19,6 +19,11 @@ export interface Sessao {
   nomeCoordenacao: string;
   emailCoordenacao: string;
   nomeEscola: string;
+  /**
+   * "Manter conectado neste tablet": sessão de 30 dias que o app renova
+   * sozinho enquanto é usado (conta/renovarSessao.php).
+   */
+  manterConectado?: boolean;
 }
 
 /** `dados` do login (user/selectCoord.php). */

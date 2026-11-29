@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { encerrarSessao, entrar, pedirNovaSenha } from '../api/coordenacao';
 import { definirToken, mensagemDeErro } from '../api/client';
@@ -29,6 +29,8 @@ export default function LoginTela({ aoEntrar, aviso }: Props) {
   const [senha, setSenha] = useState('');
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  // O tablet fica na entrada da escola: o normal é não pedir a senha no meio da chegada dos alunos.
+  const [manterConectado, setManterConectado] = useState(true);
   // "Esqueci minha senha": o mesmo cartão troca de formulário.
   const [modo, setModo] = useState<'entrar' | 'senha'>('entrar');
   const [linkEnviado, setLinkEnviado] = useState<string | null>(null);
@@ -79,7 +81,7 @@ export default function LoginTela({ aoEntrar, aviso }: Props) {
     setErro(null);
     setCarregando(true);
     try {
-      const resposta = await entrar(email, senha);
+      const resposta = await entrar(email, senha, manterConectado);
       if (!resposta.sucesso || !resposta.dados) {
         setErro(resposta.mensagem || 'Não foi possível entrar.');
         return;
@@ -93,7 +95,7 @@ export default function LoginTela({ aoEntrar, aviso }: Props) {
         setErro(recusa);
         return;
       }
-      const sessao = sessaoDoLogin(resposta.dados);
+      const sessao = sessaoDoLogin(resposta.dados, manterConectado);
       await salvarSessao(sessao);
       definirToken(sessao.token);
       aoEntrar(sessao);
@@ -201,6 +203,31 @@ export default function LoginTela({ aoEntrar, aviso }: Props) {
                 onSubmitEditing={enviar}
               />
 
+              <Pressable
+                onPress={() => setManterConectado((atual) => !atual)}
+                style={estilos.manter}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: manterConectado }}
+                accessibilityLabel="Manter conectado neste tablet"
+                disabled={carregando}
+              >
+                <View style={estilos.manterTexto}>
+                  <Text style={estilos.manterTitulo}>Manter conectado neste tablet</Text>
+                  <Text style={estilos.manterAjuda}>
+                    Não pede a senha de novo enquanto o tablet for usado (sai sozinho depois de 30 dias sem uso). Desligue em
+                    aparelho pessoal ou de outras pessoas.
+                  </Text>
+                </View>
+                <Switch
+                  value={manterConectado}
+                  onValueChange={setManterConectado}
+                  disabled={carregando}
+                  trackColor={{ true: cores.indigo, false: cores.nevoa200 }}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no"
+                />
+              </Pressable>
+
               {erro ? <Aviso tipo="erro" style={estilos.aviso}>{erro}</Aviso> : null}
 
               <Botao titulo="Entrar" icone="log-in" grande carregando={carregando} aoPressionar={enviar} />
@@ -246,6 +273,10 @@ const estilos = StyleSheet.create({
   titulo: { fontFamily: fontes.titulo, fontSize: 26, color: cores.tinta900, letterSpacing: -0.4 },
   subtitulo: { fontFamily: fontes.texto, fontSize: 14, color: cores.tinta500, marginTop: 4, marginBottom: espaco.xl },
   aviso: { marginBottom: espaco.lg },
+  manter: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, marginBottom: espaco.lg },
+  manterTexto: { flex: 1 },
+  manterTitulo: { fontFamily: fontes.textoSemi, fontSize: 15, color: cores.tinta900 },
+  manterAjuda: { fontFamily: fontes.texto, fontSize: 12, lineHeight: 17, color: cores.tinta500, marginTop: 2 },
   link: { alignSelf: 'center', marginTop: espaco.lg, paddingVertical: espaco.xs, paddingHorizontal: espaco.sm },
   linkTexto: { fontFamily: fontes.textoSemi, fontSize: 14, color: cores.indigo600 },
   rodape: { fontFamily: fontes.texto, fontSize: 12, lineHeight: 17, color: cores.tinta500, textAlign: 'center', marginTop: espaco.lg },
