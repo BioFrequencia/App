@@ -14,9 +14,9 @@ import { definirAoExpirar, definirToken } from './src/api/client';
 import { esquecerDigitaisDaEscola } from './src/digital/useLeitorDigital';
 import { MotorFacialProvider } from './src/face/MotorFacial';
 import type { Navegacao, Rota } from './src/navegacao';
-import { renovarSessao } from './src/api/coordenacao';
+import { encerrarSessao, renovarSessao } from './src/api/coordenacao';
 import { apagarSessao, carregarSessao, salvarSessao } from './src/sessao';
-import { precisaRenovar, sessaoRenovada } from './src/sessaoRegras';
+import { precisaRenovar, sairDaConta, sessaoRenovada } from './src/sessaoRegras';
 import type { Sessao } from './src/types';
 import { Carregando } from './src/ui/componentes';
 import { cores } from './src/ui/tema';
@@ -51,6 +51,7 @@ export default function App() {
   const [sessao, setSessao] = useState<Sessao | null | undefined>(undefined);
   const [avisoLogin, setAvisoLogin] = useState<string | null>(null);
   const [pilha, setPilha] = useState<Rota[]>([{ nome: 'inicio' }]);
+  const [saindo, setSaindo] = useState(false);
 
   useEffect(() => {
     carregarSessao().then((guardada) => {
@@ -71,8 +72,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (saindo) return undefined;
     definirAoExpirar(() => encerrar('Sua sessão terminou. Entre de novo com a conta da coordenação.'));
     return () => definirAoExpirar(null);
+  }, [encerrar, saindo]);
+
+  // O 401 de uma sessão já desconectada pelo site não deve mostrar, ao sair,
+  // o aviso de sessão terminada: o aviso fica desligado enquanto sai.
+  const sair = useCallback(async () => {
+    definirAoExpirar(null);
+    setSaindo(true);
+    await sairDaConta(encerrarSessao, () => encerrar(null));
+    setSaindo(false);
   }, [encerrar]);
 
   // "Manter conectado neste tablet": renova a sessão ao abrir o app, ao voltar
@@ -126,6 +137,8 @@ export default function App() {
   let tela: React.ReactNode;
   if (!fontesProntas || sessao === undefined) {
     tela = <Carregando />;
+  } else if (saindo) {
+    tela = <Carregando texto="Saindo da conta…" />;
   } else if (sessao === null) {
     tela = (
       <LoginTela
@@ -143,7 +156,7 @@ export default function App() {
       sessao,
       navegar: (rota) => setPilha((atual) => [...atual, rota]),
       voltar,
-      sair: () => encerrar(null),
+      sair: () => void sair(),
     };
     const rota = pilha[pilha.length - 1];
     switch (rota.nome) {

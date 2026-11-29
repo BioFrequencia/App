@@ -34,6 +34,20 @@ export function precisaRenovar(sessao: Sessao, agoraMs: number = Date.now()): bo
   return sessao.manterConectado === true && sessao.expiraEm * 1000 - agoraMs < RENOVAR_QUANDO_FALTAR_MS;
 }
 
+/**
+ * "Sair" encerra a sessão também na API (some de "Dispositivos conectados"
+ * no site), antes de apagar o token do tablet. Sem rede, ou com a sessão já
+ * desconectada pelo site, a falha é ignorada e o tablet sai do mesmo jeito.
+ */
+export async function sairDaConta(encerrarNaApi: () => Promise<unknown>, limparTablet: () => Promise<void>): Promise<void> {
+  try {
+    await encerrarNaApi();
+  } catch {
+    // O tablet sai mesmo assim.
+  }
+  await limparTablet();
+}
+
 /** A mesma sessão com o token novo da renovação. */
 export function sessaoRenovada(sessao: Sessao, renovacao: { token: string; expira_em: number }): Sessao {
   return { ...sessao, token: renovacao.token, expiraEm: renovacao.expira_em };

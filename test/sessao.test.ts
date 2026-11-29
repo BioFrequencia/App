@@ -7,6 +7,7 @@ import {
   precisaRenovar,
   recusaDaContaNoApp,
   RENOVAR_QUANDO_FALTAR_MS,
+  sairDaConta,
   sessaoDoLogin,
   sessaoRenovada,
   sessaoValida,
@@ -76,4 +77,28 @@ test('a renovação troca só o token e a validade', () => {
   const renovada = sessaoRenovada(mantida, { token: 'novo.token.x', expira_em: login.expira_em + 30 * 86400 });
   assert.deepEqual(renovada, { ...mantida, token: 'novo.token.x', expiraEm: login.expira_em + 30 * 86400 });
   assert.equal(sessaoValida(renovada, agora), true);
+});
+
+test('"Sair" encerra a sessão na API antes de limpar o tablet', async () => {
+  const passos: string[] = [];
+  await sairDaConta(
+    async () => {
+      passos.push('api');
+    },
+    async () => {
+      passos.push('tablet');
+    }
+  );
+  assert.deepEqual(passos, ['api', 'tablet']);
+});
+
+test('"Sair" sem rede (ou com a sessão já desconectada) limpa o tablet do mesmo jeito', async () => {
+  let limpou = false;
+  await sairDaConta(
+    () => Promise.reject(new Error('Sem conexão com o servidor.')),
+    async () => {
+      limpou = true;
+    }
+  );
+  assert.equal(limpou, true);
 });
