@@ -1,7 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { lerSessaoGuardada, MARGEM_EXPIRACAO_MS, recusaDaContaNoApp, sessaoDoLogin, sessaoValida } from '../src/sessaoRegras.ts';
+import {
+  lerSessaoGuardada,
+  MARGEM_EXPIRACAO_MS,
+  precisaRenovar,
+  RENOVAR_ANTES_MS,
+  recusaDaContaNoApp,
+  sessaoDoLogin,
+  sessaoRenovada,
+  sessaoValida,
+} from '../src/sessaoRegras.ts';
 
 const agora = Date.UTC(2026, 9, 30, 12, 0, 0);
 const login = {
@@ -43,4 +52,22 @@ test('a conta da equipe do sistema não entra no app do tablet; a da escola entr
   assert.match(recusaDaContaNoApp({ ...base, administrador: true }) ?? '', /equipe do sistema/);
   assert.equal(recusaDaContaNoApp({ ...base, administrador: false }), null);
   assert.equal(recusaDaContaNoApp(base), null);
+});
+
+test('"manter conectado": a sessão guarda a escolha e renova quando faltam menos de 7 dias', () => {
+  const trintaDias = { ...login, expira_em: agora / 1000 + 30 * 86400 };
+  const mantida = sessaoDoLogin(trintaDias, true);
+  assert.equal(mantida.manterConectado, true);
+  assert.equal(precisaRenovar(mantida, agora), false);
+  assert.equal(precisaRenovar(mantida, agora + 30 * 86400 * 1000 - RENOVAR_ANTES_MS + 1000), true);
+  // Sem "manter conectado" (12 horas), nunca renova: no fim do turno pede a senha.
+  assert.equal(precisaRenovar(sessaoDoLogin(login), agora + 12 * 3600 * 1000), false);
+  assert.equal('manterConectado' in sessaoDoLogin(login), false);
+});
+
+test('a renovação troca só o token e a validade', () => {
+  const mantida = sessaoDoLogin(login, true);
+  const renovada = sessaoRenovada(mantida, { token: 'novo.token.x', expira_em: login.expira_em + 30 * 86400 });
+  assert.deepEqual(renovada, { ...mantida, token: 'novo.token.x', expiraEm: login.expira_em + 30 * 86400 });
+  assert.equal(sessaoValida(renovada, agora), true);
 });

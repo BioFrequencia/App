@@ -3,10 +3,23 @@ import type { ApiResponse, LoginDados, Turma } from '../types';
 
 /**
  * Login da coordenação - a mesma conta do site. "cliente: app" pede a
- * sessão de 12 horas (o tablet fica na entrada o turno inteiro).
+ * sessão de 12 horas (o tablet fica na entrada o turno inteiro); com
+ * "manter conectado", 30 dias, renovados pelo app enquanto é usado.
  */
-export function entrar(email: string, senha: string): Promise<ApiResponse<LoginDados>> {
-  return postJson<LoginDados>('user/selectCoord.php', { email: email.trim(), senha, cliente: 'app' }, false);
+export function entrar(email: string, senha: string, manterConectado = false): Promise<ApiResponse<LoginDados>> {
+  return postJson<LoginDados>(
+    'user/selectCoord.php',
+    { email: email.trim(), senha, cliente: 'app', ...(manterConectado ? { lembrar: true } : {}) },
+    false
+  );
+}
+
+/**
+ * "Manter conectado": mais 30 dias para a mesma sessão, com um token novo.
+ * A sessão desconectada pelo site (ou pela troca de senha) não renova.
+ */
+export function renovarSessao(): Promise<ApiResponse<{ token: string; expira_em: number }>> {
+  return postJson<{ token: string; expira_em: number }>('conta/renovarSessao.php');
 }
 
 /**

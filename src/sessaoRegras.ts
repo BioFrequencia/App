@@ -10,14 +10,32 @@ import type { LoginDados, Sessao } from './types';
  */
 export const MARGEM_EXPIRACAO_MS = 5 * 60 * 1000;
 
-export function sessaoDoLogin(dados: LoginDados): Sessao {
+/**
+ * Com "manter conectado", o app renova a sessão quando faltam menos de 7
+ * dias: o tablet usado todo dia nunca chega a pedir a senha, e um tablet
+ * esquecido na gaveta sai da conta sozinho depois de 30 dias.
+ */
+export const RENOVAR_ANTES_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function sessaoDoLogin(dados: LoginDados, manterConectado = false): Sessao {
   return {
     token: dados.token,
     expiraEm: dados.expira_em,
     nomeCoordenacao: dados.nome_coordenacao,
     emailCoordenacao: dados.email_coordenacao,
     nomeEscola: dados.nome_escola,
+    ...(manterConectado ? { manterConectado: true } : {}),
   };
+}
+
+/** A sessão "manter conectado" já está na hora de ser renovada? */
+export function precisaRenovar(sessao: Sessao, agoraMs: number = Date.now()): boolean {
+  return sessao.manterConectado === true && sessao.expiraEm * 1000 - agoraMs < RENOVAR_ANTES_MS;
+}
+
+/** A mesma sessão com o token novo da renovação. */
+export function sessaoRenovada(sessao: Sessao, renovacao: { token: string; expira_em: number }): Sessao {
+  return { ...sessao, token: renovacao.token, expiraEm: renovacao.expira_em };
 }
 
 /**
