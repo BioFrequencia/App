@@ -76,7 +76,7 @@ export default function App() {
   }, [encerrar]);
 
   // "Manter conectado neste tablet": renova a sessão ao abrir o app, ao voltar
-  // para ele e a cada hora com ele aberto, quando faltar menos de 7 dias. Sem
+  // para ele e a cada hora com ele aberto, no máximo uma vez por dia. Sem
   // rede ou com o servidor dormindo, tenta de novo na próxima vez; sessão
   // desconectada pelo site responde 401 e o app volta para o login.
   const token = sessao?.token;

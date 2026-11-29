@@ -11,11 +11,12 @@ import type { LoginDados, Sessao } from './types';
 export const MARGEM_EXPIRACAO_MS = 5 * 60 * 1000;
 
 /**
- * Com "manter conectado", o app renova a sessão quando faltam menos de 7
- * dias: o tablet usado todo dia nunca chega a pedir a senha, e um tablet
- * esquecido na gaveta sai da conta sozinho depois de 30 dias.
+ * Com "manter conectado", a sessão dura 30 dias e o app a renova no máximo
+ * uma vez por dia de uso (quando faltam menos de 29 dias): os 30 dias contam
+ * sempre a partir do último uso, então o tablet usado nunca pede a senha, e
+ * um tablet esquecido na gaveta sai da conta sozinho depois de 30 dias sem uso.
  */
-export const RENOVAR_ANTES_MS = 7 * 24 * 60 * 60 * 1000;
+export const RENOVAR_QUANDO_FALTAR_MS = 29 * 24 * 60 * 60 * 1000;
 
 export function sessaoDoLogin(dados: LoginDados, manterConectado = false): Sessao {
   return {
@@ -30,7 +31,7 @@ export function sessaoDoLogin(dados: LoginDados, manterConectado = false): Sessa
 
 /** A sessão "manter conectado" já está na hora de ser renovada? */
 export function precisaRenovar(sessao: Sessao, agoraMs: number = Date.now()): boolean {
-  return sessao.manterConectado === true && sessao.expiraEm * 1000 - agoraMs < RENOVAR_ANTES_MS;
+  return sessao.manterConectado === true && sessao.expiraEm * 1000 - agoraMs < RENOVAR_QUANDO_FALTAR_MS;
 }
 
 /** A mesma sessão com o token novo da renovação. */
