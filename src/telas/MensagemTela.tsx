@@ -141,11 +141,12 @@ export default function MensagemTela({ nav, aluno }: { nav: Navegacao; aluno: Al
     }
   }
 
-  async function abrirLink(link: string) {
+  // Sem envio automático, o WhatsApp vem com o link wa.me e o e-mail com o mailto:.
+  async function abrirLink(link: string, canal: CanalMensagem) {
     try {
       await Linking.openURL(link);
     } catch {
-      setErro('Não foi possível abrir o WhatsApp neste aparelho.');
+      setErro(canal === 'email' ? 'Não foi possível abrir o e-mail neste aparelho.' : 'Não foi possível abrir o WhatsApp neste aparelho.');
     }
   }
 
@@ -181,7 +182,12 @@ export default function MensagemTela({ nav, aluno }: { nav: Navegacao; aluno: Al
                 {r.repetido ? ' · já tinha sido enviada' : ''}
               </Text>
               {r.status === 'pendente' && r.link ? (
-                <Botao titulo="Abrir no WhatsApp" icone="external-link" variante="claro" aoPressionar={() => abrirLink(r.link as string)} />
+                <Botao
+                  titulo={r.canal === 'email' ? 'Abrir no e-mail' : 'Abrir no WhatsApp'}
+                  icone="external-link"
+                  variante="claro"
+                  aoPressionar={() => abrirLink(r.link as string, r.canal)}
+                />
               ) : null}
               {r.status === 'pendente' && !r.link ? <Text style={estilosTexto.fraco}>Fica na fila de Notificações do site.</Text> : null}
             </Cartao>

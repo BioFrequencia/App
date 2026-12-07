@@ -26,9 +26,16 @@ geral: `docs/ARQUITETURA.md` no repositório da API.
    faz o mesmo que Notificações > Enviar mensagem no site - escolher quem
    recebe e por qual canal (WhatsApp, e-mail), partir de um modelo,
    conferir a prévia montada pela API e enviar (`notificacao/*.php`). Sem
-   WhatsApp automático na API, o resultado traz "Abrir no WhatsApp" com a
-   mensagem pronta. A chave do envio impede que um toque repetido mande
-   duas vezes.
+   envio automático (plano Básico, ou sem canal configurado), o resultado
+   traz "Abrir no WhatsApp" ou "Abrir no e-mail" com a mensagem pronta. A
+   chave do envio impede que um toque repetido mande duas vezes.
+6. **Escola sem plano pago**: com a cobrança ligada na API, a escola sem
+   plano em dia recebe 403 `assinatura_necessaria` em qualquer chamada. O
+   app troca a tela por "BioFrequência pausado" (`EscolaPausadaTela`), sem
+   apagar a sessão do tablet: "Tentar de novo" confere em
+   `conta/perfil.php` (que continua aberto) e, pago o plano no site, volta
+   direto ao início; "Sair da conta" também funciona. A detecção fica em
+   `src/assinaturaRegras.ts` (testada em `test/assinatura.test.ts`).
 
 ### Reconhecimento facial no aparelho
 
@@ -127,7 +134,7 @@ não para publicar na Play Store.
 ```bash
 npm ci
 npm run typecheck
-npm test                 # test/*.test.ts: endereço, sessão, datas, busca, motor facial
+npm test                 # test/*.test.ts: endereço, sessão, plano, datas, busca, motor facial
 npx expo install --check # versões compatíveis com o SDK
 ```
 

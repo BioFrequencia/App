@@ -10,11 +10,12 @@ import {
   PlusJakartaSans_700Bold,
 } from '@expo-google-fonts/plus-jakarta-sans';
 
-import { definirAoExpirar, definirToken } from './src/api/client';
+import { definirAoBloquear, definirAoExpirar, definirToken, mensagemDeErro, SessaoExpiradaError } from './src/api/client';
+import { bloqueioDoPerfil, type BloqueioDaEscola } from './src/assinaturaRegras';
 import { esquecerDigitaisDaEscola } from './src/digital/useLeitorDigital';
 import { MotorFacialProvider } from './src/face/MotorFacial';
 import type { Navegacao, Rota } from './src/navegacao';
-import { encerrarSessao, renovarSessao } from './src/api/coordenacao';
+import { buscarPerfil, encerrarSessao, renovarSessao } from './src/api/coordenacao';
 import { apagarSessao, carregarSessao, salvarSessao } from './src/sessao';
 import { precisaRenovar, sairDaConta, sessaoRenovada } from './src/sessaoRegras';
 import type { Sessao } from './src/types';
@@ -26,6 +27,7 @@ import IdentificarTela from './src/telas/IdentificarTela';
 import AlunosTela from './src/telas/AlunosTela';
 import AlunoTela from './src/telas/AlunoTela';
 import CapturaFacialTela from './src/telas/CapturaFacialTela';
+import EscolaPausadaTela from './src/telas/EscolaPausadaTela';
 import MensagemTela from './src/telas/MensagemTela';
 import RegistrosTela from './src/telas/RegistrosTela';
 
@@ -52,6 +54,8 @@ export default function App() {
   const [avisoLogin, setAvisoLogin] = useState<string | null>(null);
   const [pilha, setPilha] = useState<Rota[]>([{ nome: 'inicio' }]);
   const [saindo, setSaindo] = useState(false);
+  // Escola sem plano pago (403 "assinatura_necessaria"): a sessão fica guardada.
+  const [bloqueio, setBloqueio] = useState<BloqueioDaEscola | null>(null);
 
   useEffect(() => {
     carregarSessao().then((guardada) => {
@@ -68,7 +72,36 @@ export default function App() {
     esquecerDigitaisDaEscola();
     setAvisoLogin(aviso);
     setPilha([{ nome: 'inicio' }]);
+    setBloqueio(null);
     setSessao(null);
+  }, []);
+
+  useEffect(() => {
+    definirAoBloquear(setBloqueio);
+    return () => definirAoBloquear(null);
+  }, []);
+
+  // "Tentar de novo" na tela de pausado: conta/perfil.php continua aberto
+  // com a escola bloqueada e diz se o plano já foi regularizado. Devolve o
+  // aviso para a tela, ou null quando liberou (as telas voltam e recarregam).
+  const conferirPlano = useCallback(async (): Promise<string | null> => {
+    try {
+      const resposta = await buscarPerfil();
+      if (!resposta.sucesso) {
+        return resposta.mensagem || 'Não foi possível conferir agora. Tente de novo em instantes.';
+      }
+      const ainda = bloqueioDoPerfil(resposta.dados);
+      if (ainda) {
+        setBloqueio(ainda);
+        return 'A assinatura continua pendente. Quando a gestão regularizar, toque em "Tentar de novo".';
+      }
+      setBloqueio(null);
+      return null;
+    } catch (e) {
+      // Sessão desconectada pelo site: o App já voltou para o login.
+      if (e instanceof SessaoExpiradaError) return null;
+      return mensagemDeErro(e, 'Não foi possível conferir agora. Tente de novo em instantes.');
+    }
   }, []);
 
   useEffect(() => {
@@ -125,14 +158,14 @@ export default function App() {
 
   useEffect(() => {
     const assinatura = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (pilha.length > 1) {
+      if (pilha.length > 1 && !bloqueio) {
         voltar();
         return true;
       }
       return false;
     });
     return () => assinatura.remove();
-  }, [pilha.length, voltar]);
+  }, [pilha.length, voltar, bloqueio]);
 
   let tela: React.ReactNode;
   if (!fontesProntas || sessao === undefined) {
@@ -147,8 +180,18 @@ export default function App() {
           esquecerDigitaisDaEscola();
           setAvisoLogin(null);
           setPilha([{ nome: 'inicio' }]);
+          setBloqueio(null);
           setSessao(nova);
         }}
+      />
+    );
+  } else if (bloqueio) {
+    tela = (
+      <EscolaPausadaTela
+        bloqueio={bloqueio}
+        nomeEscola={sessao.nomeEscola}
+        aoTentarDeNovo={conferirPlano}
+        aoSair={() => void sair()}
       />
     );
   } else {
