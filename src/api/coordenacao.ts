@@ -30,6 +30,15 @@ export function pedirNovaSenha(email: string): Promise<ApiResponse<null>> {
   return postJson<null>('conta/esqueciSenha.php', { email: email.trim() }, false);
 }
 
+/**
+ * Dados da conta com o resumo do plano da escola (dados.plano). Continua
+ * aberto com a escola bloqueada: é por ele que o tablet confere se já pode
+ * voltar a funcionar.
+ */
+export function buscarPerfil(): Promise<ApiResponse<unknown>> {
+  return postJson('conta/perfil.php');
+}
+
 /** Encerra na API a sessão do token atual (some de "Dispositivos conectados"). */
 export function encerrarSessao(): Promise<ApiResponse<unknown>> {
   return postJson('conta/sair.php');
