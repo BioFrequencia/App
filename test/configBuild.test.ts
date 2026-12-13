@@ -47,8 +47,8 @@ test('reconhece endereços que só existem na rede de quem desenvolve', () => {
   assert.equal(enderecoLocal('não é url'), true);
 });
 
-test('versionCode do build local vem do número da execução do CI', () => {
-  assert.equal(versionCodeDoBuild('57'), 57);
+test('versionCode do build local vem de ANDROID_VERSION_CODE (calculado da versão pelo CI)', () => {
+  assert.equal(versionCodeDoBuild('20100'), 20100);
   assert.equal(versionCodeDoBuild(undefined), undefined);
   assert.equal(versionCodeDoBuild('0'), undefined);
   assert.equal(versionCodeDoBuild('abc'), undefined);

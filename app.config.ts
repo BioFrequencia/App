@@ -23,7 +23,8 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
  * Versões: "version" (app.json) é a versão que o usuário vê, trocada à mão
  * a cada entrega. O número técnico do build (versionCode) é do EAS
  * (appVersionSource "remote" + autoIncrement no eas.json); no build local
- * do CI vem de ANDROID_VERSION_CODE (número da execução do workflow).
+ * do CI vem de ANDROID_VERSION_CODE, que o workflow calcula da versão
+ * (MAJOR*10000 + MINOR*100 + PATCH).
  */
 
 /**
