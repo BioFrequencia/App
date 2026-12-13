@@ -5,9 +5,7 @@ name: Aplicativo Android
 #
 #  - "apk-local": prebuild do Expo + Gradle na própria máquina do CI.
 #    Não precisa de conta nem token, e o .apk sai como artifact de cada
-#    execução. Na master (push ou botão "Run workflow") ele também é
-#    publicado na release fixa "app-mais-recente", que é o link da página
-#    de downloads do site.
+#    execução (master, pull request e botão "Run workflow").
 #
 #  - "apk-eas": build na nuvem do Expo (EAS), com o número de build
 #    controlado pelo EAS (appVersionSource "remote" + autoIncrement).
@@ -15,12 +13,27 @@ name: Aplicativo Android
 #    "production" (AAB para a loja) só sai pelo botão "Run workflow",
 #    nunca sozinho num push.
 #
+# Versões (como no desktop): uma tag vX.Y.Z (ex.: v2.1.0) valida, gera o
+# APK e só depois de tudo passar publica a Release "BioFrequência App
+# vX.Y.Z", marcada como a mais recente, com biofrequencia-vX.Y.Z.apk e uma
+# cópia com nome fixo, biofrequencia.apk - o link estável da página de
+# downloads do site é .../releases/latest/download/biofrequencia.apk. A
+# tag precisa ser igual à versão do app.json (expo.version, com "v" na
+# frente), as notas vêm de docs/notas/vX.Y.Z.md, e uma release que já
+# existe nunca é sobrescrita: versão nova, tag nova.
+#
+# A master deixou de publicar a release fixa "app-mais-recente" (era um
+# APK por merge, sem número de versão). A release antiga continua lá até
+# alguém apagá-la (gh release delete app-mais-recente --cleanup-tag).
+#
 # Endereço da API embutido no APK: variável do repositório API_URL
 # (Settings > Secrets and variables > Actions > Variables) ou, sem ela, a
 # API do Render definida em app.config.ts. O build falha se o endereço for
 # local ou sem HTTPS - era o 10.0.2.2 do emulador que ia dentro do APK.
 on:
   push:
+    branches: ['**']
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
     inputs:
@@ -36,17 +49,55 @@ permissions:
 concurrency:
   group: android-${{ github.ref }}
   # Em branch e PR, um push novo cancela o build anterior, que ficou velho.
-  # Na master, nunca: um "Run workflow" logo depois do merge cancelou o
-  # build do merge no meio da compilação e o site ficou sem o APK novo. Lá
-  # os builds esperam na fila, e o último publica por cima.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+  # Na master e nas tags, nunca: um "Run workflow" logo depois do merge
+  # cancelou o build do merge no meio da compilação, e uma release cortada
+  # pela metade não volta sozinha.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   validar:
     name: Tipos, testes e configuração
     runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.versao.outputs.versao }}
+      version_code: ${{ steps.versao.outputs.version_code }}
     steps:
       - uses: actions/checkout@v5
+
+      # Antes de tudo, para uma tag errada falhar em segundos e não depois
+      # de 15 min de Gradle. versionCode = MAJOR*10000 + MINOR*100 + PATCH
+      # (2.1.0 -> 20100): sobe a cada versão nova, sem depender do número
+      # da execução (que zera se o workflow for renomeado e mudava a cada
+      # push sem a versão mudar). O último APK da "app-mais-recente" foi o
+      # versionCode 62, então a 2.1.0 instala por cima dele.
+      - name: Versão (app.json, package.json e tag)
+        id: versao
+        run: |
+          versao=$(node -p "require('./app.json').expo.version")
+          pacote=$(node -p "require('./package.json').version")
+          if ! [[ "$versao" =~ ^([0-9]+)\.([0-9]{1,2})\.([0-9]{1,2})$ ]]; then
+            echo "::error title=Versão inválida::expo.version em app.json é '$versao'; use X.Y.Z (Y e Z até 99)."
+            exit 1
+          fi
+          if [ "$versao" != "$pacote" ]; then
+            echo "::error title=Versões diferentes::app.json tem $versao e package.json tem $pacote."
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "v$versao" ]; then
+              echo "::error title=Tag diferente da versão::A tag é $GITHUB_REF_NAME, mas o app.json está na versão $versao (tag esperada: v$versao)."
+              exit 1
+            fi
+            if [ ! -s "docs/notas/$GITHUB_REF_NAME.md" ]; then
+              echo "::error title=Sem notas da versão::Crie docs/notas/$GITHUB_REF_NAME.md com as novidades antes de criar a tag."
+              exit 1
+            fi
+          fi
+          code=$(( 10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]} * 100 + 10#${BASH_REMATCH[3]} ))
+          echo "Versão $versao, versionCode $code"
+          echo "versao=$versao" >> "$GITHUB_OUTPUT"
+          echo "version_code=$code" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
@@ -68,16 +119,15 @@ jobs:
   apk-local:
     name: Gerar APK (Gradle)
     needs: validar
-    # APK só na master, em pull request e no botão manual (cada build leva
-    # ~15 min do limite de minutos do repositório privado).
-    if: github.ref == 'refs/heads/master' || github.event_name != 'push'
+    # APK só na master, nas tags de versão, em pull request e no botão
+    # manual (cada build leva ~15 min do limite de minutos do repositório
+    # privado).
+    if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v') || github.event_name != 'push'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write   # publicar a release "app-mais-recente"
     env:
       APP_ENV: preview
       API_URL: ${{ vars.API_URL }}
-      ANDROID_VERSION_CODE: ${{ github.run_number }}
+      ANDROID_VERSION_CODE: ${{ needs.validar.outputs.version_code }}
     steps:
       - uses: actions/checkout@v5
 
@@ -124,7 +174,6 @@ jobs:
 
       # Sem esta conferência, um Gradle que "passa" mas não produz
       # arquivo nenhum passaria despercebido até alguém tentar baixar.
-      # Nome fixo: é o arquivo que a página de downloads do site aponta.
       - name: Conferir o APK e dar o nome de distribuição
         id: apk
         run: |
@@ -137,34 +186,58 @@ jobs:
           # Um APK é um zip: se não abrir, saiu corrompido.
           unzip -t "$caminho" > /dev/null || { echo "ERRO: APK corrompido"; exit 1; }
           cp "$caminho" biofrequencia.apk
-          echo "APK: $(( $(stat -c%s biofrequencia.apk) / 1024 / 1024 )) MB, versionCode $ANDROID_VERSION_CODE"
+          echo "APK: $(( $(stat -c%s biofrequencia.apk) / 1024 / 1024 )) MB, versão ${{ needs.validar.outputs.versao }}, versionCode $ANDROID_VERSION_CODE"
           echo "caminho=biofrequencia.apk" >> "$GITHUB_OUTPUT"
 
+      # Também é o que o job "release" pega, neste mesmo run.
       - name: Publicar o APK como artifact
         uses: actions/upload-artifact@v6
         with:
           name: biofrequencia-app
           path: ${{ steps.apk.outputs.caminho }}
+          if-no-files-found: error
           retention-days: 30
 
-      # Release fixa, para o site apontar um link estável em vez de
-      # depender do artifact daquela execução (que expira). O link só
-      # abre para quem não está logado no GitHub se o repositório for
-      # público; senão, use NEXT_PUBLIC_APK_URL no site. Publica no push da
-      # master e também no "Run workflow" nela (antes só no push: o build
-      # manual compilava e não atualizava o site).
-      - name: Publicar na release "app-mais-recente"
-        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v3
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [validar, apk-local]
+    runs-on: ubuntu-latest
+    # Como no desktop: em Settings > Environments > release dá para exigir
+    # a aprovação de um revisor antes de a versão sair.
+    environment: release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
         with:
-          tag_name: app-mais-recente
-          name: BioFrequência - app mais recente
-          files: ${{ steps.apk.outputs.caminho }}
-          make_latest: true
-          body: |
-            APK gerado automaticamente a partir do commit ${{ github.sha }} (versionCode ${{ github.run_number }}).
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          sparse-checkout: docs/notas
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: biofrequencia-app
+          path: apk
+
+      - name: Não sobrescrever uma release que já existe
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error title=Release já existe::A release $TAG já foi publicada. Para uma correção, suba a versão (app.json e package.json) e crie uma tag nova."
+            exit 1
+          fi
+
+      - name: Publicar a release
+        run: |
+          cp apk/biofrequencia.apk "apk/biofrequencia-$TAG.apk"
+          gh release create "$TAG" \
+            "apk/biofrequencia-$TAG.apk" apk/biofrequencia.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "BioFrequência App $TAG" \
+            --notes-file "docs/notas/$TAG.md" \
+            --latest \
+            --verify-tag
 
   apk-eas:
     name: Gerar no EAS (se houver token)

@@ -99,19 +99,39 @@ nas variáveis de ambiente do projeto no EAS.
 
 ## Versões
 
-- **Versão que o usuário vê**: `version` em `app.json` (ex.: `1.0.0`),
-  trocada à mão a cada entrega.
+- **Versão que o usuário vê**: `version` em `app.json` (ex.: `2.1.0`,
+  sempre `X.Y.Z`), trocada à mão a cada entrega, igual em `package.json`.
 - **Número do build** (`versionCode`): no EAS é controlado pelo próprio
   EAS (`appVersionSource: "remote"` + `autoIncrement` em `eas.json`); no
-  APK do GitHub Actions é o número da execução do workflow.
+  APK do GitHub Actions sai da versão: `MAJOR*10000 + MINOR*100 + PATCH`
+  (2.1.0 → 20100), então cada versão nova instala por cima da anterior.
+
+### Publicar uma versão
+
+1. Suba `version` em `app.json` e `package.json` (ex.: `2.2.0`) e escreva
+   as novidades em `docs/notas/v2.2.0.md`.
+2. Depois do merge na master, crie e envie a tag da mesma versão:
+
+```bash
+git checkout master && git pull
+git tag v2.2.0
+git push origin v2.2.0
+```
+
+O workflow confere a tag contra o `app.json`, gera o APK e publica a
+release "BioFrequência App v2.2.0" com `biofrequencia-v2.2.0.apk` e
+`biofrequencia.apk`. O link fixo do site é
+`https://github.com/BioFrequencia/App/releases/latest/download/biofrequencia.apk`.
+Uma release que já existe não é sobrescrita: para corrigir, suba a versão.
 
 ## Builds
 
 - **GitHub Actions** (`.github/workflows/android.yml`): em pull request,
   na master e pelo botão "Run workflow" (Actions → Aplicativo Android →
   escolher a branch) gera o APK (`biofrequencia.apk`) como artifact
-  `biofrequencia-app`; na master também o publica na release
-  `app-mais-recente`, que é o link da página de downloads do site.
+  `biofrequencia-app`; numa tag `vX.Y.Z`, também publica a release da
+  versão (veja acima). A master não publica mais a release
+  `app-mais-recente`.
 - **EAS** (se o segredo `EXPO_TOKEN` existir): `preview` (APK interno) a
   cada push na master; `production` só pelo botão "Run workflow".
 - **Local, com Docker** (sem Android Studio, Java ou SDK instalados): os
